@@ -22,16 +22,20 @@ OBS Studio works — it has a "Fullscreen Projector" feature that does roughly t
 - Its preview uses a limited-range YUV conversion that slightly softens the image.
 - It boots in a few seconds.
 
-Xplay is 6 Swift files, launches instantly, renders with a BT.709 full-range GPU shader (sharper image), and the entire UI is "the video, full-screen". That's it.
+Xplay is 5 Swift files, launches instantly, converts YUV to RGB on the GPU with a BT.709 shader that honours the buffer's range flag, and the entire UI is "the video, full-screen". That's it.
 
 ## Features
 
-- **1080p60 UVC capture**, locked to the dongle's exact native frame duration (handles the MS2109's 60.00024 Hz drift correctly).
-- **Zero-copy YUV rendering** via Metal, BT.709 limited-range matrix in a fragment shader. Sharper than OBS's default preview.
+- **Selectable resolution and frame rate** — every mode the dongle offers, up to what it can actually deliver: an Elgato 4K X exposes 2160p144, 1440p144, 1080p240 and everything below; a **Quality** menu switches live, and the choice is remembered per device. **Auto** takes the device's best (highest resolution, then highest rate). Each mode is locked to the device's own native frame duration, which is what handles the MS2109's 60.00024 Hz clock correctly.
+- **Zero-copy YUV rendering** via Metal, BT.709 matrix in a fragment shader (limited or full range, matching what the dongle delivers). Sharper than OBS's default preview.
+- **Colour-managed output**: the layer declares BT.709, so CoreAnimation converts to the attached display's profile. Without that a wide-gamut monitor (a BT.2020-profiled ultrawide, say) reads the pixels as its own primaries and dark blues turn violet.
 - **OBS-style decoupled render loop**: a dedicated `CVDisplayLink` bound to the target display's vsync, with a PTS-indexed frame queue that picks the frame closest to the upcoming vsync. This is the trick that kills stutter on jittery UVC dongles.
-- **Audio passthrough** from the dongle to your default output.
-- **Auto-detection** of UGREEN / MS2109 / MS2130 / generic "capture" / "hdmi" devices, with a manual picker fallback.
+- **Audio passthrough** from the dongle to your default output. Only the dongle's own USB audio interface is ever opened — never the built-in microphone, which would feed back through your speakers.
+- **Auto-detection** of UGREEN / MS2109 / MS2130 / generic "capture" / "hdmi" devices, with a manual picker fallback. Only capture hardware is ever enumerated — the built-in camera cannot be picked by accident or auto-selected when the dongle is unplugged.
+- **Hot-plug recovery**: unplug the dongle and the window drops back to the waiting state instead of freezing on the last frame; plug it back in and the same device is re-selected automatically. `AVCaptureSession` runtime errors (mediaserverd resets, sleep/wake) rebuild the session the same way.
 - **Aspect-ratio-locked window** (16:9) — no black bars when resizing. Released in fullscreen.
+- **Ambient edges** for ultrawide screens: a 16:9 console on a 21:9 panel leaves 440 px a side at 3440×1440, and nothing can invent that width. Rather than black, the gap is filled with a blurred, dimmed extension of the picture's own edges, falling off towards the border — geometry untouched, no pixels lost. Four levels, off included. **Fill width** is there too if you would rather crop 17% of the height away instead.
+- **Screen effects**: scanlines, CRT (barrel curvature, shadow mask, phosphor bleed, vignette), arcade aperture grille, green phosphor. One extra fragment pass, chosen from the **Display** menu, remembered across launches, and entirely display-side — capture resolution and frame rate are unaffected.
 - **Multi-display aware**: `Cmd+Shift+F` sends fullscreen to the other connected display, the display link rebinds to its vsync live.
 - **No menubar clutter, no watermark, no branding**.
 
@@ -39,7 +43,7 @@ Xplay is 6 Swift files, launches instantly, renders with a BT.709 full-range GPU
 
 - macOS 13 or newer (Apple Silicon).
 - Xcode 15+ to build from source.
-- Any UVC-class USB HDMI capture dongle. Tested with a UGREEN unit (Actions Micro MS2109 chipset, VID `0x1de1` / PID `0xf105`).
+- Any UVC-class USB HDMI capture dongle. Tested with a UGREEN unit (Actions Micro MS2109 chipset, VID `0x1de1` / PID `0xf105`) and an Elgato 4K X (VID `0x0fd9` / PID `0x009c`).
 
 ## Build
 
@@ -57,7 +61,7 @@ xcodebuild -project Xplay.xcodeproj -scheme Xplay -configuration Release build
 cp -R ~/Library/Developer/Xcode/DerivedData/Xplay-*/Build/Products/Release/Xplay.app /Applications/
 ```
 
-First launch triggers the macOS camera + microphone permission prompts. Accept both (camera permission is required to read from UVC devices; microphone is required for audio passthrough).
+On first launch macOS asks for **Camera** access, and — only once it has found an audio interface on your dongle — for **Microphone** access. Both prompts look odd for an HDMI capture app, and they are unavoidable: macOS classifies every video-capture-class device as a camera and every audio-input-class device as a microphone, and a UVC dongle registers as exactly those two. Xplay never opens the built-in camera or the built-in microphone; refuse the microphone and you simply get picture without sound.
 
 The app is ad-hoc signed. On first launch from `/Applications`, macOS Gatekeeper will refuse to open it:
 
@@ -74,13 +78,26 @@ Workaround: right-click `Xplay.app` → **Open** → **Open**. macOS remembers y
 | `Cmd+R` | Refresh the device list |
 | `Cmd+Q` | Quit |
 
-The **Source** menu shows all detected video capture devices and marks the active one.
+The **Source** menu lists every detected video capture device and marks the active one. The **Quality** menu lists each resolution the device offers as a submenu of frame rates, marks the active mode, and shows which audio device is feeding the passthrough — including `receiving silence` when the interface is open but nothing is arriving on it.
+
+The **Display** menu holds fullscreen (including per-display), plus three independent, remembered settings:
+
+| Submenu | Options |
+|---|---|
+| Scaling | `Fit` (keeps geometry) · `Fill width` (crops 17% of the height) |
+| Ambient Edges | `Off` · `Subtle` · `Medium` · `Strong` |
+| Screen Effect | `None` · `Scanlines` · `CRT` · `Arcade` · `Green phosphor` |
+
+Two things worth knowing about high frame rates:
+
+- A PS5 tops out at 4K120 (HDMI 2.1, in games with a 120 Hz mode). 144 Hz and 240 Hz modes need a PC as the source; asking the dongle for 144 while the console sends 60 just repeats frames.
+- The cadence is cleanest when the source rate and the display refresh match — set the monitor to 120 Hz for a 120 fps source. Otherwise the render loop repeats or drops frames to fit vsync, which the `doubled` / `dropped` counters report.
 
 ## How it stays smooth
 
 Three things together:
 
-1. **Exact format & frame-duration lock**. The app enumerates the device's `AVCaptureDevice.Format`s, finds one at 1920×1080 supporting ≥59.94 fps, and sets `activeVideoMinFrameDuration = activeVideoMaxFrameDuration = range.minFrameDuration` using the device's own `CMTime` (never a hand-built `CMTime(1,60)`, which the MS2109 rejects because its internal clock is actually 60.00024 Hz).
+1. **Exact format & frame-duration lock**. The app enumerates the device's `AVCaptureDevice.Format`s, resolves the chosen (or best available) resolution/rate pair, and sets `activeVideoMinFrameDuration = activeVideoMaxFrameDuration = range.minFrameDuration` using the device's own `CMTime` (never a hand-built `CMTime(1,60)`, which the MS2109 rejects because its internal clock is actually 60.00024 Hz). `AVCaptureSession.commitConfiguration()` silently resets that lock to the format default — 30 fps on an Elgato 4K X — so the lock is re-applied after every session reconfiguration.
 
 2. **PTS-indexed frame queue**. The capture delegate pushes each `CVPixelBuffer` + host-clock PTS into a 4-slot queue. The queue never blocks the capture thread.
 
@@ -135,6 +152,16 @@ StreamView: stats pushed=1800 picked=1800 doubled=0 dropped=0
 - `dropped` — frames evicted from the queue unused (source faster than display).
 
 At matched rates (60 fps source on a 60 Hz display), both `doubled` and `dropped` should stay near zero.
+
+## Troubleshooting
+
+**Picture but no sound.** Check the **Quality** menu first: it names the audio device feeding the passthrough, and says `receiving silence` when that interface is open but nothing is arriving on it. If it says that, the loss is upstream of the Mac, and on an Elgato the usual cause is the card's own input selector — Elgato Studio → Inspector → Audio → **Audio Input** must be `HDMI audio`, not `Analog audio`. Set to analog, the card faithfully digitises an empty 3.5 mm jack, which measures as a steady −57 dBFS noise floor and survives every replug, console reboot and audio-stack reset.
+
+**Console settings that matter.** Sound → Audio Output → Output Device `HDMI Device`, Audio Format (Priority) `Linear PCM`, Number of Channels `2ch`, HDMI Device Type `TV`. The endpoint on a capture dongle is usually stereo PCM only, with no fallback for bitstream or multichannel.
+
+**macOS asks for Camera and Microphone after every build.** TCC matches an ad-hoc signed app on its code hash, which changes with every compile, so each build looks like a new app. Sign with a real identity and the requirement becomes certificate-based instead — `codesign -d --requirements -` should contain no `cdhash`.
+
+**A capture app killed mid-stream can wedge the camera stack.** `AVCaptureDevice.DiscoverySession` then blocks forever in `CMIO::DAL::PlugInManagement::Initialize`. Restarting the providers clears it: `sudo pkill -f UVCAssistant; sudo pkill -f videodriverkithostextension`. Replugging the dongle does not, since the stall is host-side.
 
 ## License
 

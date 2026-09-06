@@ -23,10 +23,14 @@ struct ContentView: View {
                 }
                 .padding()
             } else if controller.availableDevices.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ProgressView()
+                        .controlSize(.large)
+                    // `.secondary` renders at about a quarter brightness on
+                    // black, which is unreadable across a room.
                     Text("Waiting for capture device…")
-                        .foregroundColor(.secondary)
+                        .font(.title3)
+                        .foregroundColor(.white.opacity(0.75))
                 }
             } else {
                 devicePicker
