@@ -12,6 +12,9 @@
 		B200000000000000000003 /* CaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000003 /* CaptureController.swift */; };
 		B200000000000000000004 /* PreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000004 /* PreviewView.swift */; };
 		B200000000000000000005 /* FrameQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000005 /* FrameQueue.swift */; };
+		B200000000000000000008 /* AudioPassthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000008 /* AudioPassthrough.swift */; };
+		B200000000000000000009 /* PictureControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000009 /* PictureControls.swift */; };
+		B20000000000000000000A /* DisplayMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000A /* DisplayMenu.swift */; };
 		B200000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B100000000000000000007 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -22,6 +25,9 @@
 		B100000000000000000003 /* CaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureController.swift; sourceTree = "<group>"; };
 		B100000000000000000004 /* PreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewView.swift; sourceTree = "<group>"; };
 		B100000000000000000005 /* FrameQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameQueue.swift; sourceTree = "<group>"; };
+		B100000000000000000008 /* AudioPassthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPassthrough.swift; sourceTree = "<group>"; };
+		B100000000000000000009 /* PictureControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureControls.swift; sourceTree = "<group>"; };
+		B10000000000000000000A /* DisplayMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayMenu.swift; sourceTree = "<group>"; };
 		B100000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B100000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -61,6 +67,9 @@
 				B100000000000000000003 /* CaptureController.swift */,
 				B100000000000000000004 /* PreviewView.swift */,
 				B100000000000000000005 /* FrameQueue.swift */,
+				B100000000000000000008 /* AudioPassthrough.swift */,
+				B100000000000000000009 /* PictureControls.swift */,
+				B10000000000000000000A /* DisplayMenu.swift */,
 				B100000000000000000007 /* Assets.xcassets */,
 				B100000000000000000006 /* Info.plist */,
 			);
@@ -141,6 +150,9 @@
 				B200000000000000000003 /* CaptureController.swift in Sources */,
 				B200000000000000000004 /* PreviewView.swift in Sources */,
 				B200000000000000000005 /* FrameQueue.swift in Sources */,
+				B200000000000000000008 /* AudioPassthrough.swift in Sources */,
+				B200000000000000000009 /* PictureControls.swift in Sources */,
+				B20000000000000000000A /* DisplayMenu.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -207,8 +219,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_IDENTITY = "Developer ID Application";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = PPR54548NB;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -232,8 +245,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_IDENTITY = "Developer ID Application";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = PPR54548NB;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = NO;

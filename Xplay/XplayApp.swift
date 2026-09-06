@@ -13,26 +13,31 @@ struct XplayApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
-            CommandGroup(replacing: .newItem) { }
-            CommandGroup(replacing: .help) { }
-            CommandGroup(replacing: .pasteboard) { }
-            CommandGroup(replacing: .textEditing) { }
-            CommandGroup(replacing: .textFormatting) { }
-            CommandGroup(replacing: .undoRedo) { }
-            CommandGroup(replacing: .toolbar) { }
-            CommandGroup(replacing: .sidebar) { }
+            StrippedMenus()
             CommandMenu("Source") {
                 SourceMenu(controller: controller)
             }
-            CommandMenu("View") {
-                Button("Toggle Full Screen") { FullScreen.toggle() }
-                    .keyboardShortcut("f", modifiers: .command)
-                Button("Full Screen on Other Display") { FullScreen.enterOnOther() }
-                    .keyboardShortcut("f", modifiers: [.command, .shift])
-                Divider()
-                FullScreenDisplayMenu()
+            CommandMenu("Quality") {
+                QualityMenu(controller: controller)
             }
         }
+    }
+}
+
+/// Everything SwiftUI puts in the menu bar by default that a video window has
+/// no use for. Folded into one `Commands` type: the builder takes ten children.
+/// Display is absent on purpose — `DisplayMenu` builds that one in AppKit,
+/// because a menu carrying an `NSSlider` cannot be expressed here.
+private struct StrippedMenus: Commands {
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) { }
+        CommandGroup(replacing: .help) { }
+        CommandGroup(replacing: .pasteboard) { }
+        CommandGroup(replacing: .textEditing) { }
+        CommandGroup(replacing: .textFormatting) { }
+        CommandGroup(replacing: .undoRedo) { }
+        CommandGroup(replacing: .toolbar) { }
+        CommandGroup(replacing: .sidebar) { }
     }
 }
 
@@ -63,44 +68,86 @@ private struct SourceMenu: View {
     }
 }
 
-private struct FullScreenDisplayMenu: View {
+private struct QualityMenu: View {
+    @ObservedObject var controller: CaptureController
+
     var body: some View {
-        let screens = NSScreen.screens
-        if screens.count > 1 {
-            ForEach(Array(screens.enumerated()), id: \.offset) { _, screen in
-                Button("Full Screen on \(screen.localizedName)") {
-                    FullScreen.enter(on: screen)
+        if controller.availableModes.isEmpty {
+            Text("No capture device")
+        } else {
+            Button {
+                controller.selectAutoMode()
+            } label: {
+                let title = "Auto — \(controller.availableModes[0].label)"
+                if controller.isAutoMode {
+                    Label(title, systemImage: "checkmark")
+                } else {
+                    Text(title)
                 }
             }
+            Divider()
+            ForEach(controller.modeGroups) { group in
+                Menu(group.label) {
+                    ForEach(group.modes) { mode in
+                        Button {
+                            controller.select(mode: mode)
+                        } label: {
+                            if !controller.isAutoMode, mode == controller.activeMode {
+                                Label(mode.rateLabel, systemImage: "checkmark")
+                            } else {
+                                Text(mode.rateLabel)
+                            }
+                        }
+                    }
+                }
+            }
+            Divider()
+            Text(controller.audioStatusText)
         }
     }
 }
 
+
 private struct WindowAccessor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async {
-            guard let window = v.window else { return }
-            window.title = ""
-            window.titlebarAppearsTransparent = true
-            window.isMovableByWindowBackground = true
-            window.backgroundColor = .black
-            context.coordinator.attach(to: window)
+    func makeNSView(context: Context) -> WindowReportingView {
+        let v = WindowReportingView()
+        v.onWindowChange = { [coordinator = context.coordinator] window in
+            coordinator.attach(to: window)
         }
         return v
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: WindowReportingView, context: Context) {}
+
+    /// AppKit tells us exactly when the hosting window exists. A one-shot
+    /// `DispatchQueue.main.async` guess loses the race on some launches and
+    /// then never styles or aspect-locks the window at all.
+    final class WindowReportingView: NSView {
+        var onWindowChange: ((NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { onWindowChange?(window) }
+        }
+    }
 
     final class Coordinator {
         weak var window: NSWindow?
         private let lockedAspect = NSSize(width: 16, height: 9)
 
         func attach(to window: NSWindow) {
+            guard self.window !== window else { return }
+            NotificationCenter.default.removeObserver(self)
             self.window = window
+
+            window.title = ""
+            window.titlebarAppearsTransparent = true
+            window.isMovableByWindowBackground = true
+            window.backgroundColor = .black
             window.contentAspectRatio = lockedAspect
+            Self.scheduleMenuPrune()
 
             let nc = NotificationCenter.default
             nc.addObserver(self,
@@ -111,14 +158,60 @@ private struct WindowAccessor: NSViewRepresentable {
                            selector: #selector(didExitFullScreen),
                            name: NSWindow.didExitFullScreenNotification,
                            object: window)
+            nc.addObserver(self,
+                           selector: #selector(pruneMenus),
+                           name: NSApplication.didBecomeActiveNotification,
+                           object: nil)
+        }
+
+        /// SwiftUI installs Format and AppKit installs View regardless of what
+        /// the app actually offers, and `CommandGroup(replacing:)` only empties
+        /// them — the titles stay in the menu bar with nothing behind them.
+        /// Neither holds a single item this app uses, so take them off the main
+        /// menu directly.
+        static func pruneDormantMenus() {
+            let dormant = ["Format", "View"]
+            guard let main = NSApp.mainMenu else { return }
+            for title in dormant {
+                while let item = main.items.first(where: { $0.title == title }) {
+                    main.removeItem(item)
+                }
+            }
+        }
+
+        /// The menu bar is not finished when the first window attaches, and
+        /// SwiftUI rebuilds it whenever command state changes, so prune now and
+        /// again once it has settled.
+        static func scheduleMenuPrune() {
+            refreshMenuBar()
+            for delay in [0.25, 1.0, 3.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    refreshMenuBar()
+                }
+            }
+        }
+
+        static func refreshMenuBar() {
+            pruneDormantMenus()
+            DisplayMenu.shared.install()
+        }
+
+        @objc private func pruneMenus() {
+            Self.scheduleMenuPrune()
         }
 
         deinit {
             NotificationCenter.default.removeObserver(self)
         }
 
+        /// AppKit traps inside `-[NSWindow _adjustNeedsDisplayRegionForNewFrame:]`
+        /// while leaving fullscreen if the aspect lock was dropped by assigning
+        /// `NSZeroSize` on a `.fullSizeContentView` window — the exit transition
+        /// then computes the restored frame from a 0:0 ratio. Resize increments
+        /// are the documented way to drop an aspect ratio: setting either one
+        /// clears the other.
         @objc private func willEnterFullScreen() {
-            window?.contentAspectRatio = .zero
+            window?.contentResizeIncrements = NSSize(width: 1, height: 1)
         }
 
         @objc private func didExitFullScreen() {

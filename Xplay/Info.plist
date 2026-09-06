@@ -29,8 +29,8 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Developed by Chris Lefevre</string>
 	<key>NSCameraUsageDescription</key>
-	<string>StreamView needs camera access to display video from the connected USB capture device.</string>
+	<string>macOS classifies USB HDMI capture dongles as cameras, so Camera access is required to show the picture from your console.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>StreamView needs microphone access to play audio from the connected USB capture device.</string>
+	<string>macOS classifies a capture dongle's audio input as a microphone, so Microphone access is required to play your console's sound. Xplay never opens the built-in microphone.</string>
 </dict>
 </plist>
