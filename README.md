@@ -27,9 +27,9 @@ Xplay is 6 Swift files, launches instantly, renders with a BT.709 full-range GPU
 ## Features
 
 - **1080p60 UVC capture**, locked to the dongle's exact native frame duration (handles the MS2109's 60.00024 Hz drift correctly).
-- **Zero-copy YUV rendering** via Metal, BT.709 limited-range matrix in a fragment shader. Sharper than OBS's default preview.
+- **Zero-copy YUV rendering** via Metal, BT.709 matrix in a fragment shader (full-range input; limited-range also handled). Sharper than OBS's default preview.
 - **OBS-style decoupled render loop**: a dedicated `CVDisplayLink` bound to the target display's vsync, with a PTS-indexed frame queue that picks the frame closest to the upcoming vsync. This is the trick that kills stutter on jittery UVC dongles.
-- **Audio passthrough** from the dongle to your default output.
+- **Audio passthrough** from the dongle to your default output, with volume and mute (remembered between launches).
 - **Auto-detection** of UGREEN / MS2109 / MS2130 / generic "capture" / "hdmi" devices, with a manual picker fallback.
 - **Aspect-ratio-locked window** (16:9) — no black bars when resizing. Released in fullscreen.
 - **Multi-display aware**: `Cmd+Shift+F` sends fullscreen to the other connected display, the display link rebinds to its vsync live.
@@ -72,6 +72,8 @@ Workaround: right-click `Xplay.app` → **Open** → **Open**. macOS remembers y
 | `Cmd+F` | Toggle fullscreen on current display |
 | `Cmd+Shift+F` | Fullscreen on the other display (when 2 displays attached) |
 | `Cmd+R` | Refresh the device list |
+| `Cmd+Up` / `Cmd+Down` | Volume up / down |
+| `Cmd+Shift+M` | Mute / unmute |
 | `Cmd+Q` | Quit |
 
 The **Source** menu shows all detected video capture devices and marks the active one.
@@ -106,7 +108,7 @@ CVDisplayLink callback (display thread, target NSScreen vsync)
 CVMetalTextureCache → MTLTexture (zero-copy, YUV biplanar)
   ▼
 CAMetalLayer (framebufferOnly, displaySyncEnabled)
-  │  fragment shader: YUV→RGB (BT.709 limited) or BGRA passthrough
+  │  fragment shader: YUV→RGB (BT.709) or BGRA passthrough
   ▼
 present on drawable
 ```

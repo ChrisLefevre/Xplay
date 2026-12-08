@@ -40,7 +40,7 @@ final class FrameQueue {
             guard !slots.isEmpty else { return nil }
 
             let cutoff = target &+ halfFrameUnits
-            var chosen = slots.count - 1
+            var chosen = 0
             for i in (0..<slots.count).reversed() {
                 if slots[i].ptsHostTime <= cutoff {
                     chosen = i

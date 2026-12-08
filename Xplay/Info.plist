@@ -29,8 +29,8 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Developed by Chris Lefevre</string>
 	<key>NSCameraUsageDescription</key>
-	<string>StreamView needs camera access to display video from the connected USB capture device.</string>
+	<string>Xplay needs camera access to display video from the connected USB capture device.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>StreamView needs microphone access to play audio from the connected USB capture device.</string>
+	<string>Xplay needs microphone access to play audio from the connected USB capture device.</string>
 </dict>
 </plist>
