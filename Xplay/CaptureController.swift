@@ -31,6 +31,51 @@ final class CaptureController: NSObject, ObservableObject {
         super.init()
         session.sessionPreset = .high
         applyVolume()
+
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: AVCaptureDevice.wasConnectedNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.deviceConnected()
+        }
+        nc.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] note in
+            if let device = note.object as? AVCaptureDevice { self?.deviceDisconnected(device) }
+        }
+    }
+
+    // MARK: - Hot-plug
+
+    private func deviceConnected() {
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+        refreshDevices()
+        if let id = currentDeviceID {
+            // A dongle's audio device can appear after its video device; attach it if we have none.
+            guard let current = availableDevices.first(where: { $0.uniqueID == id }) else { return }
+            sessionQueue.async { [weak self] in
+                guard let self, self.currentAudioInput == nil else { return }
+                self.select(device: current)
+            }
+        } else if let preferred = pickPreferredDevice() {
+            select(device: preferred)
+        }
+    }
+
+    private func deviceDisconnected(_ device: AVCaptureDevice) {
+        refreshDevices()
+        availableDevices.removeAll { $0.uniqueID == device.uniqueID }
+        guard device.uniqueID == currentDeviceID else { return }
+
+        isRunning = false
+        currentDeviceID = nil
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.session.beginConfiguration()
+            if let v = self.currentVideoInput { self.session.removeInput(v); self.currentVideoInput = nil }
+            if let a = self.currentAudioInput { self.session.removeInput(a); self.currentAudioInput = nil }
+            self.session.commitConfiguration()
+            self.frameQueue.flush()
+        }
+        if let preferred = pickPreferredDevice() {
+            select(device: preferred)
+        }
     }
 
     // MARK: - Volume
@@ -187,7 +232,7 @@ final class CaptureController: NSObject, ObservableObject {
             let audioMatch = self.audioDevices().first(where: {
                 $0.localizedName == device.localizedName
                     || $0.localizedName.localizedCaseInsensitiveContains(device.localizedName)
-            }) ?? AVCaptureDevice.default(for: .audio)
+            })
 
             if let audio = audioMatch,
                let aInput = try? AVCaptureDeviceInput(device: audio),

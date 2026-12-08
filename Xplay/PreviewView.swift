@@ -258,6 +258,9 @@ final class MetalPreviewNSView: NSView {
             }
         }
 
+        // CVMetalTextures must outlive GPU use, or the pixel buffer can be recycled mid-draw.
+        var heldTextures: [CVMetalTexture] = []
+
         let isBiplanar = (pf == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
                        || pf == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
 
@@ -271,8 +274,10 @@ final class MetalPreviewNSView: NSView {
                 kCFAllocatorDefault, textureCache, pb, nil,
                 .rg8Unorm, w / 2, h / 2, 1, &chroma)
 
-            if let yT = luma.flatMap(CVMetalTextureGetTexture),
-               let cT = chroma.flatMap(CVMetalTextureGetTexture) {
+            if let luma, let chroma,
+               let yT = CVMetalTextureGetTexture(luma),
+               let cT = CVMetalTextureGetTexture(chroma) {
+                heldTextures = [luma, chroma]
                 enc.setRenderPipelineState(pipeline)
                 enc.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.size, index: 0)
                 enc.setFragmentTexture(yT, index: 0)
@@ -286,7 +291,8 @@ final class MetalPreviewNSView: NSView {
             CVMetalTextureCacheCreateTextureFromImage(
                 kCFAllocatorDefault, textureCache, pb, nil,
                 .bgra8Unorm, w, h, 0, &bgra)
-            if let t = bgra.flatMap(CVMetalTextureGetTexture) {
+            if let bgra, let t = CVMetalTextureGetTexture(bgra) {
+                heldTextures = [bgra]
                 enc.setRenderPipelineState(pipeline)
                 enc.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.size, index: 0)
                 enc.setFragmentTexture(t, index: 0)
@@ -296,6 +302,8 @@ final class MetalPreviewNSView: NSView {
 
         enc.endEncoding()
         cmd.present(drawable)
+        let keep = heldTextures
+        cmd.addCompletedHandler { _ in _ = keep }
         cmd.commit()
     }
 
