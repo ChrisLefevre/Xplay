@@ -8,6 +8,12 @@ final class CaptureController: NSObject, ObservableObject {
     @Published private(set) var currentDeviceID: String?
     @Published private(set) var isRunning = false
     @Published private(set) var permissionDenied = false
+    @Published var volume: Float = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1.0 {
+        didSet { applyVolume(); UserDefaults.standard.set(volume, forKey: "volume") }
+    }
+    @Published var isMuted: Bool = UserDefaults.standard.bool(forKey: "isMuted") {
+        didSet { applyVolume(); UserDefaults.standard.set(isMuted, forKey: "isMuted") }
+    }
 
     let session = AVCaptureSession()
     let frameQueue = FrameQueue()
@@ -24,7 +30,18 @@ final class CaptureController: NSObject, ObservableObject {
     override init() {
         super.init()
         session.sessionPreset = .high
-        audioPreview.volume = 1.0
+        applyVolume()
+    }
+
+    // MARK: - Volume
+
+    private func applyVolume() {
+        audioPreview.volume = isMuted ? 0 : volume
+    }
+
+    func adjustVolume(by delta: Float) {
+        volume = min(max(volume + delta, 0), 1)
+        isMuted = false
     }
 
     // MARK: - Lifecycle

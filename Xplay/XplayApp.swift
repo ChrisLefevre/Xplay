@@ -24,6 +24,9 @@ struct XplayApp: App {
             CommandMenu("Source") {
                 SourceMenu(controller: controller)
             }
+            CommandMenu("Audio") {
+                AudioMenu(controller: controller)
+            }
             CommandMenu("View") {
                 Button("Toggle Full Screen") { FullScreen.toggle() }
                     .keyboardShortcut("f", modifiers: .command)
@@ -60,6 +63,19 @@ private struct SourceMenu: View {
             controller.refreshDevices()
         }
         .keyboardShortcut("r", modifiers: .command)
+    }
+}
+
+private struct AudioMenu: View {
+    @ObservedObject var controller: CaptureController
+
+    var body: some View {
+        Button("Volume Up") { controller.adjustVolume(by: 0.1) }
+            .keyboardShortcut(.upArrow, modifiers: .command)
+        Button("Volume Down") { controller.adjustVolume(by: -0.1) }
+            .keyboardShortcut(.downArrow, modifiers: .command)
+        Button(controller.isMuted ? "Unmute" : "Mute") { controller.isMuted.toggle() }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
     }
 }
 
