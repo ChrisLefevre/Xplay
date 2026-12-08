@@ -118,7 +118,8 @@ private struct WindowAccessor: NSViewRepresentable {
         }
 
         @objc private func willEnterFullScreen() {
-            window?.contentAspectRatio = .zero
+            // .zero is not a valid ratio and stalls the exit animation; resize increments clear the lock.
+            window?.contentResizeIncrements = NSSize(width: 1, height: 1)
         }
 
         @objc private func didExitFullScreen() {
