@@ -43,6 +43,13 @@ struct XplayApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Single-window app: closing the window must stop capture and audio, so quit.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    // SwiftUI keeps an empty "Format" menu even after its commands are replaced.
+    // Checked on every update because SwiftUI can rebuild the main menu.
+    func applicationDidUpdate(_ notification: Notification) {
+        guard let menu = NSApp.mainMenu, let format = menu.item(withTitle: "Format") else { return }
+        menu.removeItem(format)
+    }
 }
 
 private struct SourceMenu: View {
