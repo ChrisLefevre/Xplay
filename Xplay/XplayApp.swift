@@ -3,6 +3,7 @@ import AppKit
 
 @main
 struct XplayApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var controller = CaptureController()
 
     var body: some Scene {
@@ -37,6 +38,11 @@ struct XplayApp: App {
             }
         }
     }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    // Single-window app: closing the window must stop capture and audio, so quit.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
 private struct SourceMenu: View {

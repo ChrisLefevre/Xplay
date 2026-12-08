@@ -6,8 +6,11 @@ import CoreVideo
 final class CaptureController: NSObject, ObservableObject {
     @Published private(set) var availableDevices: [AVCaptureDevice] = []
     @Published private(set) var currentDeviceID: String?
-    @Published private(set) var isRunning = false
+    @Published private(set) var isRunning = false {
+        didSet { updateSleepPrevention() }
+    }
     @Published private(set) var permissionDenied = false
+    @Published private(set) var micDenied = false
     @Published var volume: Float = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1.0 {
         didSet { applyVolume(); UserDefaults.standard.set(volume, forKey: "volume") }
     }
@@ -26,6 +29,7 @@ final class CaptureController: NSObject, ObservableObject {
     private var currentAudioInput: AVCaptureDeviceInput?
 
     private var didLogFirstFrame = false
+    private var sleepActivity: NSObjectProtocol?
 
     override init() {
         super.init()
@@ -33,8 +37,8 @@ final class CaptureController: NSObject, ObservableObject {
         applyVolume()
 
         let nc = NotificationCenter.default
-        nc.addObserver(forName: AVCaptureDevice.wasConnectedNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.deviceConnected()
+        nc.addObserver(forName: AVCaptureDevice.wasConnectedNotification, object: nil, queue: .main) { [weak self] note in
+            if let device = note.object as? AVCaptureDevice { self?.deviceConnected(device) }
         }
         nc.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] note in
             if let device = note.object as? AVCaptureDevice { self?.deviceDisconnected(device) }
@@ -43,12 +47,14 @@ final class CaptureController: NSObject, ObservableObject {
 
     // MARK: - Hot-plug
 
-    private func deviceConnected() {
+    private func deviceConnected(_ device: AVCaptureDevice) {
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
         refreshDevices()
         if let id = currentDeviceID {
             // A dongle's audio device can appear after its video device; attach it if we have none.
-            guard let current = availableDevices.first(where: { $0.uniqueID == id }) else { return }
+            guard device.hasMediaType(.audio),
+                  let current = availableDevices.first(where: { $0.uniqueID == id }),
+                  Self.audio(device, matches: current) else { return }
             sessionQueue.async { [weak self] in
                 guard let self, self.currentAudioInput == nil else { return }
                 self.select(device: current)
@@ -75,6 +81,20 @@ final class CaptureController: NSObject, ObservableObject {
         }
         if let preferred = pickPreferredDevice() {
             select(device: preferred)
+        }
+    }
+
+    // MARK: - Display sleep
+
+    /// A console is driven by a controller, so the Mac sees no input and would idle-sleep the display.
+    private func updateSleepPrevention() {
+        if isRunning, sleepActivity == nil {
+            sleepActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .userInitiated],
+                reason: "Displaying capture device")
+        } else if !isRunning, let activity = sleepActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            sleepActivity = nil
         }
     }
 
@@ -112,10 +132,14 @@ final class CaptureController: NSObject, ObservableObject {
         let status = AVCaptureDevice.authorizationStatus(for: .audio)
         switch status {
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
-                DispatchQueue.main.async { self?.configure() }
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                DispatchQueue.main.async {
+                    self?.micDenied = !granted
+                    self?.configure()
+                }
             }
         default:
+            micDenied = status != .authorized
             configure()
         }
     }
@@ -187,7 +211,7 @@ final class CaptureController: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.frameQueue.flush()
-            self.didLogFirstFrame = false
+            self.videoQueue.async { self.didLogFirstFrame = false }
 
             self.session.beginConfiguration()
 
@@ -219,20 +243,22 @@ final class CaptureController: NSObject, ObservableObject {
 
             do {
                 let vInput = try AVCaptureDeviceInput(device: device)
-                if self.session.canAddInput(vInput) {
-                    self.session.addInput(vInput)
-                    self.currentVideoInput = vInput
+                guard self.session.canAddInput(vInput) else {
+                    NSLog("StreamView: cannot add video input for %@", device.localizedName)
+                    self.session.commitConfiguration()
+                    self.markStopped()
+                    return
                 }
+                self.session.addInput(vInput)
+                self.currentVideoInput = vInput
             } catch {
                 NSLog("StreamView: video input error %@", error.localizedDescription)
                 self.session.commitConfiguration()
+                self.markStopped()
                 return
             }
 
-            let audioMatch = self.audioDevices().first(where: {
-                $0.localizedName == device.localizedName
-                    || $0.localizedName.localizedCaseInsensitiveContains(device.localizedName)
-            })
+            let audioMatch = self.audioDevices().first(where: { Self.audio($0, matches: device) })
 
             if let audio = audioMatch,
                let aInput = try? AVCaptureDeviceInput(device: audio),
@@ -254,6 +280,18 @@ final class CaptureController: NSObject, ObservableObject {
                 self.currentDeviceID = device.uniqueID
             }
         }
+    }
+
+    private func markStopped() {
+        DispatchQueue.main.async {
+            self.isRunning = false
+            self.currentDeviceID = nil
+        }
+    }
+
+    private static func audio(_ audio: AVCaptureDevice, matches video: AVCaptureDevice) -> Bool {
+        audio.localizedName == video.localizedName
+            || audio.localizedName.localizedCaseInsensitiveContains(video.localizedName)
     }
 
     // MARK: - Format / frame rate lock

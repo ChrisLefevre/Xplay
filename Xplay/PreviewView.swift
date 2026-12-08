@@ -164,11 +164,18 @@ final class MetalPreviewNSView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         if let window {
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(windowChangedScreen(_:)),
                 name: NSWindow.didChangeScreenNotification,
+                object: window
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowOcclusionChanged(_:)),
+                name: NSWindow.didChangeOcclusionStateNotification,
                 object: window
             )
             if let screen = window.screen {
@@ -184,6 +191,16 @@ final class MetalPreviewNSView: NSView {
     @objc private func windowChangedScreen(_ note: Notification) {
         if let screen = window?.screen {
             bind(to: screen)
+        }
+    }
+
+    // Stop rendering while minimized or fully hidden.
+    @objc private func windowOcclusionChanged(_ note: Notification) {
+        guard let link = displayLink, let window else { return }
+        if window.occlusionState.contains(.visible) {
+            if !CVDisplayLinkIsRunning(link) { CVDisplayLinkStart(link) }
+        } else if CVDisplayLinkIsRunning(link) {
+            CVDisplayLinkStop(link)
         }
     }
 
@@ -212,7 +229,8 @@ final class MetalPreviewNSView: NSView {
     private func render(hostTime: UInt64, refreshPeriod: Int64, timeScale: Int32) {
         guard let queue = frameQueue else { return }
 
-        if halfFrameHostUnits == 0, refreshPeriod > 0, timeScale > 0 {
+        // Recomputed every callback so it follows the current display's refresh rate.
+        if refreshPeriod > 0, timeScale > 0 {
             // Half-period in seconds -> mach_absolute_time units via CMClock.
             let halfSeconds = Double(refreshPeriod) / Double(timeScale) * 0.5
             let cmHalf = CMTime(seconds: halfSeconds, preferredTimescale: 1_000_000_000)

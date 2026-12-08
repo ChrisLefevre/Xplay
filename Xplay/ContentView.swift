@@ -5,6 +5,8 @@ struct ContentView: View {
     @ObservedObject var controller: CaptureController
     @State private var showVolume = false
     @State private var hideVolume: DispatchWorkItem?
+    @State private var isHovering = false
+    @State private var showMicNotice = true
 
     var body: some View {
         ZStack {
@@ -19,6 +21,22 @@ struct ContentView: View {
                         volumeOverlay
                     }
                     .transition(.opacity)
+                }
+                if controller.micDenied && showMicNotice {
+                    VStack {
+                        Text("No audio: microphone access denied")
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.top, 24)
+                        Spacer()
+                    }
+                    .transition(.opacity)
+                    .task {
+                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        withAnimation(.easeIn(duration: 0.3)) { showMicNotice = false }
+                    }
                 }
             } else if controller.permissionDenied {
                 VStack(spacing: 12) {
@@ -43,8 +61,16 @@ struct ContentView: View {
         }
         .onAppear { controller.start() }
         .onContinuousHover { phase in
-            if case .active = phase { revealVolume() }
+            if case .active = phase {
+                isHovering = true
+                revealVolume()
+            } else {
+                isHovering = false
+            }
         }
+        // Volume shortcuts give no feedback otherwise.
+        .onChange(of: controller.volume) { _ in revealVolume() }
+        .onChange(of: controller.isMuted) { _ in revealVolume() }
     }
 
     private var volumeOverlay: some View {
@@ -76,6 +102,9 @@ struct ContentView: View {
         hideVolume?.cancel()
         let work = DispatchWorkItem {
             withAnimation(.easeIn(duration: 0.3)) { showVolume = false }
+            if isHovering, NSApp.keyWindow?.styleMask.contains(.fullScreen) == true {
+                NSCursor.setHiddenUntilMouseMoves(true)
+            }
         }
         hideVolume = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
